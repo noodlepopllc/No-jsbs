@@ -1,27 +1,50 @@
 # no-jsbs 🚀
 
-The local AI-powered static site compiler with absolutely zero JavaScript bullshit.
+The local AI-powered static site compiler with zero JavaScript bloat, utilizing local Hugging Face models for metadata generation, SQLite indexing, and PHP-driven static serving.
 
-`no-jsbs` lets you write content using standard static **Markdown**, leverages a fast local **Hugging Face SmolLM model** to distill content down into optimal search snippets, updates a relational metadata index, and serves it using a lightweight **PHP** shell layout script.
+---
 
 ## 💎 Features
-- **100% No-JS**: Zero hydration, zero script tag injection, zero front-end overhead.
-- **Local AI Compiling**: Uses `HuggingFaceTB/SmolLM3-3B` locally to generate titles and search summaries.
-- **True Static Leaves**: Content files are standard compiled standalone HTML layout structures.
-- **Hybrid Performance**: PHP handles structural layout framing and dynamic keyword searches without bloat.
 
-## 🛠️ Local Installation Requirements
-Ensure your workspace includes Python 3.8+ and standard PHP server modules.
+- **No-JS Architecture:** Pure static HTML/CSS output with zero front-end JavaScript scripts or hydration.
+- **Local AI Pipelines:** Supports standard Hugging Face pipelines (`HuggingFaceTB/SmolLM3-3B`) or OpenVINO GenAI forks (`Qwen/Qwen3-0.6B`) for local keyword and snippet extraction.
+- **Incremental Builds:** Uses SHA-256 content hashes inside `site.db` to bypass LLM re-inference on unchanged Markdown articles.
+- **Static & LLM Outputs:** Generates standalone HTML pages in `/docs`, along with `llms.txt`, `robots.txt`, and an RSS 2.0 feed (`feed.php`).
 
+---
+
+## 🛠 Installation Requirements
+
+Requires **Python 3.10+** and **PHP 8+** with the `sqlite3` and `pdo_sqlite` extensions enabled.
+
+### Standard Pipeline (`no-jsbs.py`)
 ```bash
-pip install markdown torch transformers accelerators
+pip install markdown torch transformers accelerate
 ```
 
-## 🚀 Working Workflow
-1. Clone this repository locally.
-2. Put your raw `.md` content articles inside the `/posts` folder.
-3. Compile your database matrix:
+### OpenVINO GenAI Fork (`compile_site_6500y.py`)
+Optimized for low-TDP x86-64 hardware using OpenVINO:
+```bash
+pip install "optimum[openvino]" openvino-genai markdown
+
+optimum-cli export openvino \
+  --model Qwen/Qwen3-0.6B \
+  --task text-generation-with-past \
+  --weight-format int4 \
+  --group-size 128 \
+  --ratio 0.8 \
+  ./qwen3-0.6b-ov-int4
+```
+
+---
+
+## 🚀 Usage Workflow
+
+1. Place Markdown articles in the `/posts` directory (add `-NORSS` to filenames to exclude them from feeds).
+2. Run the compiler:
+   - **Standard:** `python no-jsbs.py yourdomain.com`
+   - **OpenVINO:** `python compile_site_6500y.py yourdomain.com`
+3. Serve the site locally via PHP:
    ```bash
-   python no-jsbs.py
+   php -S localhost:8080
    ```
-4. Fire up your dynamic dashboard workspace using a standard local PHP server environment pointing to `index.php`.
