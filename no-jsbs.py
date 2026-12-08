@@ -7,6 +7,7 @@ POSTS_DIR = "./posts"
 DOCS_DIR = "./docs"
 DB_FILE = "site.db"
 MODEL_NAME = "HuggingFaceTB/SmolLM3-3B"
+MODEL_NAME = "Qwen/Qwen3-0.6B"
 
 print("🚀 Running no-jsbs Raw-Text Pipeline...")
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -123,7 +124,7 @@ def compile_site(siteurl='yourwebsite.com'):
         
         # 1. This is your raw, beautiful HTML body (already optimized for index.php)
         #html_body_php = markdown.markdown(raw_markdown)
-        html_body_php = markdown.markdown(raw_markdown, extensions=['fenced_code', 'codehilite'])
+        html_body_php = markdown.markdown(raw_markdown, extensions=['fenced_code', 'codehilite', 'tables'])
         
         # 💡 THE REVERSE PATCH: Find src="images/..." and convert it to src="../images/..." 
         # specifically for the physical standalone pages inside the /docs folder!
@@ -162,6 +163,9 @@ def compile_site(siteurl='yourwebsite.com'):
     pre {{ background-color: var(--code-bg); padding: 16px; border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; font-size: 0.9rem; }}
     code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; background-color: var(--code-bg); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }}
     pre code {{ padding: 0; background-color: transparent; border-radius: 0; }}
+    table {{ width: 100%; border-collapse: collapse; margin: 24px 0; font-size: 0.95rem; }}
+    th, td {{ border: 1px solid var(--border); padding: 10px 14px; text-align: left; }}
+    th {{ background-color: var(--code-bg); font-weight: 600; }}
 </style>
 <link rel="alternate" type="text/markdown" href="../posts/{slug}.md" title="Raw Markdown Version">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">

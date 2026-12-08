@@ -8,6 +8,9 @@ html, body {
     overflow-x: hidden;
     -webkit-text-size-adjust: 100%; /* Prevents iOS from auto-zooming text */
 }
+table { width: 100%; border-collapse: collapse; margin: 24px 0; font-size: 0.95rem; }
+th, td { border: 1px solid var(--border); padding: 10px 14px; text-align: left; }
+th { background-color: var(--code-bg); font-weight: 600; }
 :root {
     --bg-main: #ffffff;
     --bg-sidebar: #f4f4f5;
