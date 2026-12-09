@@ -7,7 +7,6 @@ POSTS_DIR = "./posts"
 DOCS_DIR = "./docs"
 DB_FILE = "site.db"
 MODEL_NAME = "HuggingFaceTB/SmolLM3-3B"
-MODEL_NAME = "Qwen/Qwen3-0.6B"
 
 print("🚀 Running no-jsbs Raw-Text Pipeline...")
 device = "cuda" if torch.cuda.is_available() else "cpu"
