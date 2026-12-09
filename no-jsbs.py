@@ -1,4 +1,4 @@
-import os, re, sqlite3, datetime, markdown, torch
+import os, re, sqlite3, datetime, hashlib, markdown, torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from pathlib import Path
 
@@ -37,9 +37,10 @@ def convert_relative_to_absolute(html_content, base_url="http://yourwebsite.com"
 def setup_database():
     conn = sqlite3.connect(DB_FILE)
     cursor = conn.cursor()
-    cursor.execute("DROP TABLE IF EXISTS search_index")
+    # Use IF NOT EXISTS so the cache (summaries, keywords, dates) persists across runs
+    # instead of being wiped every compile, which would force a full LLM re-run.
     cursor.execute("""
-        CREATE TABLE search_index (
+        CREATE TABLE IF NOT EXISTS search_index (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT,
             slug TEXT UNIQUE,
@@ -48,9 +49,14 @@ def setup_database():
             keywords TEXT,
             html_body TEXT,
             is_rss INTEGER DEFAULT 1,
-            created_at TEXT
+            created_at TEXT,
+            content_hash TEXT
         )
     """)
+    # Migrate older site.db automatically if the content_hash column is missing.
+    cols = [row[1] for row in cursor.execute("PRAGMA table_info(search_index)").fetchall()]
+    if "content_hash" not in cols:
+        cursor.execute("ALTER TABLE search_index ADD COLUMN content_hash TEXT")
     conn.commit()
     return conn
 
@@ -109,8 +115,22 @@ def compile_site(siteurl='yourwebsite.com'):
     cursor = conn.cursor()
     
     files = [f for f in os.listdir(POSTS_DIR) if f.endswith('.md')]
+    active_slugs = {f.replace('.md', '') for f in files}
+
+    # Prune deleted posts from SQLite and /docs before rebuilding index.html
+    existing_rows = cursor.execute("SELECT slug FROM search_index").fetchall()
+    for (old_slug,) in existing_rows:
+        if old_slug not in active_slugs:
+            cursor.execute("DELETE FROM search_index WHERE slug = ?", (old_slug,))
+            stale_html = os.path.join(DOCS_DIR, f"{old_slug}.html")
+            if os.path.exists(stale_html):
+                os.remove(stale_html)
+            print(f" 🗑️ Removed deleted post: {old_slug}")
+
     if not files:
         print("ℹ️ No markdown files found inside /posts.")
+        conn.commit()
+        conn.close()
         return
 
     for filename in files:
@@ -119,7 +139,10 @@ def compile_site(siteurl='yourwebsite.com'):
         with open(os.path.join(POSTS_DIR, filename), 'r', encoding='utf-8') as f:
             raw_markdown = f.read()
         
-        print(f" -> Extracting and Compiling parameters for {filename}...")
+        # Hash the raw content so we can tell whether the post actually changed
+        # and skip the expensive LLM calls when it did not.
+        file_hash = hashlib.sha256(raw_markdown.encode('utf-8')).hexdigest()
+        print(f" -> Compiling {filename}...")
         title = extract_title_via_python(raw_markdown, slug)
         
         # 1. This is your raw, beautiful HTML body (already optimized for index.php)
@@ -130,18 +153,33 @@ def compile_site(siteurl='yourwebsite.com'):
         # specifically for the physical standalone pages inside the /docs folder!
         html_body_static = re.sub(r'src=["\']images/(.+?)["\']', r'src="../images/\1"', html_body_php)
         
+        cached = cursor.execute(
+            "SELECT description, keywords, created_at, content_hash FROM search_index WHERE slug = ?",
+            (slug,),
+        ).fetchone()
+        
         if "-NORSS" in filename:
             summary = "Direct access document utility layout."
             keywords = "utility, internal, tool"
             is_rss_visible = 0
+            post_date = cached[2] if cached else datetime.date.today().isoformat()
             print(f"    🤫 Excluding {filename} from active RSS feed stream.")
+        elif cached and cached[3] == file_hash and cached[0]:
+            # Content unchanged since last compile: reuse summary/keywords and keep original date.
+            summary, keywords, post_date = cached[0], cached[1], cached[2]
+            is_rss_visible = 1
+            print(f" -> [CACHED] {filename} unchanged (reusing summary & keywords, rebuilding HTML)...")
         else:
+            print(f" -> [LLM] Extracting metadata for {filename}...")
             is_rss_visible = 1
             summary_prompt = f"Read this article text and write a short, 2-sentence summary overview for a search index list:\n\n{raw_markdown}"
             summary = ask_smol_raw_text(summary_prompt, raw_markdown, max_tokens=80)
             
             keywords_prompt = f"Read this article text and output exactly 5 relevant keywords for a metadata search engine, separated only by commas:\n\n{raw_markdown}"
             keywords = ask_smol_raw_text(keywords_prompt, raw_markdown, max_tokens=40)
+            
+            # Preserve the original publish date on edits; only brand-new posts get today's date.
+            post_date = cached[2] if cached else datetime.date.today().isoformat()
         
         # 2. Write the physical static file using the standard relative links (../images/)
         full_html_page = f"""<!DOCTYPE html>
@@ -181,11 +219,10 @@ def compile_site(siteurl='yourwebsite.com'):
             f.write(full_html_page)
             
         # 3. Cache everything inside SQLite, passing the cleaned PHP body (images/) instead
-        today_date = datetime.date.today().isoformat()
         cursor.execute("""
-            INSERT OR REPLACE INTO search_index (title, slug, url, description, keywords, html_body, is_rss, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (title, slug, url, summary, keywords, html_body_php, is_rss_visible, today_date))
+            INSERT OR REPLACE INTO search_index (title, slug, url, description, keywords, html_body, is_rss, created_at, content_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (title, slug, url, summary, keywords, html_body_php, is_rss_visible, post_date, file_hash))
 
         
     # Generate standalone index directory (docs/index.html) safely via unpacked tuples
